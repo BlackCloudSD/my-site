@@ -1385,6 +1385,70 @@
             return tasks;
         }
 
+        function getTaskContentEntries(task) {
+            const contentKeys = Object.keys(task || {}).filter(key => /^(text|code|image|img|html|content|question)\d*$/i.test(key));
+            contentKeys.sort((a, b) => {
+                const order = key => {
+                    const kind = key.match(/^[a-z]+/i)?.[0].toLowerCase() || '';
+                    const number = parseInt(key.match(/\d+$/)?.[0] || '1', 10);
+                    const kindOrder = kind === 'text' || kind === 'question' || kind === 'content' ? 0 : kind === 'code' ? 1 : kind === 'image' || kind === 'img' ? 2 : 3;
+                    return number * 10 + kindOrder;
+                };
+                return order(a) - order(b);
+            });
+
+            return contentKeys
+                .map(key => ({ key, value: task[key] }))
+                .filter(entry => entry.value !== null && entry.value !== undefined && String(entry.value).trim() !== '');
+        }
+
+        function hasCorrectAnswer(task) {
+            return task && task.correctAnswer !== null && task.correctAnswer !== undefined && String(task.correctAnswer).trim() !== '';
+        }
+
+        function addTaskContentBlock(container, entry) {
+            const key = entry.key.toLowerCase();
+            const rawValue = String(entry.value);
+
+            if (key.startsWith('code')) {
+                const div = document.createElement('div');
+                div.className = 'code-box';
+                let codeText = rawValue.trim();
+                codeText = codeText.replace(/^\$+/, '').replace(/\$+$/, '').trim();
+                if (!codeText.startsWith('\\[')) {
+                    codeText = `\\[ ${codeText} \\]`;
+                }
+                div.innerHTML = sanitizeHTML(codeText.replace(/\n/g, '<br>'));
+                container.appendChild(div);
+                return;
+            }
+
+            if (key.startsWith('image') || key.startsWith('img')) {
+                const image = document.createElement('img');
+                image.className = 'task-image';
+                image.src = rawValue;
+                image.alt = 'Иллюстрация к заданию';
+                container.appendChild(image);
+                return;
+            }
+
+            const div = document.createElement('div');
+            div.className = 'task-text-block';
+            div.innerHTML = sanitizeHTML(autoWrapMath(rawValue));
+            container.appendChild(div);
+        }
+
+        function ensureVisibleTaskContent() {
+            const mainContent = document.getElementById('l-main');
+            setTimeout(() => {
+                mainContent.querySelectorAll('.bounce-in').forEach(element => {
+                    if (Number(getComputedStyle(element).opacity) === 0) {
+                        element.classList.add('force-visible');
+                    }
+                });
+            }, 700);
+        }
+
         function loadTask() {
             document.getElementById('l-main').scrollTop = 0;
             const task = currentLesson.tasks[currentTaskIndex];
@@ -1405,29 +1469,13 @@
                 bubble.appendChild(ogeLabel);
             }
 
-            for (const key in task) {
-                if (key.startsWith('text')) {
-                    const textVal = task[key];
-                    if (textVal && textVal.trim() !== "") {
-                        const div = document.createElement('div');
-                        div.className = 'task-text-block';
-                        div.innerHTML = sanitizeHTML(autoWrapMath(textVal));
-                        bubble.appendChild(div);
-                    }
-                } else if (key.startsWith('code')) {
-                    const codeVal = task[key];
-                    if (codeVal && codeVal.trim() !== "") {
-                        const div = document.createElement('div');
-                        div.className = 'code-box';
-                        let codeText = codeVal.trim();
-                        codeText = codeText.replace(/^\$+/, '').replace(/\$+$/, '').trim();
-                        if (!codeText.startsWith('\\[')) {
-                            codeText = `\\[ ${codeText} \\]`;
-                        }
-                        div.innerHTML = sanitizeHTML(codeText.replace(/\n/g, '<br>'));
-                        bubble.appendChild(div);
-                    }
-                }
+            getTaskContentEntries(task).forEach(entry => addTaskContentBlock(bubble, entry));
+
+            if (bubble.children.length === 0 || (task.isOge && bubble.children.length === 1)) {
+                const fallback = document.createElement('div');
+                fallback.className = 'task-text-block task-empty-warning';
+                fallback.textContent = 'Текст задания не загрузился. Нажмите «Дальше» или откройте урок заново.';
+                bubble.appendChild(fallback);
             }
 
             // Сброс полей
@@ -1445,7 +1493,7 @@
             const btnCheck = document.getElementById('btn-check');
             const btnNext = document.getElementById('btn-next');
 
-            if (!task.correctAnswer || task.correctAnswer.trim() === "") {
+            if (!hasCorrectAnswer(task)) {
                 // Режим теории (нет правильного ответа)
                 lDraftContainer.style.display = 'none';
                 lAnswerContainer.style.display = 'none';
@@ -1475,6 +1523,7 @@
 
             // Рендерим MathJax для текста задания
             typesetMath(document.getElementById('l-example-bubble'));
+            ensureVisibleTaskContent();
         }
 
         function confirmCloseLesson() {

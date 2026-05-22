@@ -380,13 +380,19 @@
         .lesson-title { font-size: 28px; font-weight: 800; margin: 0 0 10px 0; text-align: left; color: var(--text-color);}
 
         /* Анимации появления контента урока */
-        @keyframes bounceIn { to { opacity: 1; transform: scale(1) translateY(0); } }
-        .bounce-in { opacity: 0; transform: scale(0.9) translateY(20px); animation: bounceIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @keyframes bounceIn {
+            from { opacity: 0; transform: scale(0.9) translateY(20px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .bounce-in { animation: bounceIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        .bounce-in.force-visible { opacity: 1 !important; transform: none !important; animation: none !important; }
         .delay-1 { animation-delay: 0.1s; } .delay-2 { animation-delay: 0.2s; } .delay-3 { animation-delay: 0.3s; }
 
         .character-row { display: flex; flex-direction: column; gap: 15px; width: 100%; }
 
         .example-bubble { background: #ffffff; border: 2px solid var(--border-color); padding: 20px; border-radius: 20px; font-size: 18px; font-weight: 700; line-height: 1.5; text-align: left; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 15px; }
+        .task-empty-warning { color: #ff4b4b; }
+        .task-image { border-radius: 12px; height: auto; max-width: 100%; }
         .oge-label {
             color: #ff4b4b;
             font-size: 14px;
