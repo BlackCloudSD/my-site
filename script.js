@@ -31,6 +31,10 @@
   "https://cdn.jsdelivr.net/gh/ignatt002/blait@main/Veroatnost"
         ];
 
+        const FETCH_TIMEOUT_MS = 5000;
+        const FETCH_RETRY_DELAYS_MS = [0, 600];
+        let courseLoadRequestId = 0;
+
         function safeClone(value) {
             return JSON.parse(JSON.stringify(value));
         }
@@ -48,12 +52,70 @@
             container.appendChild(messageBox);
         }
 
-        async function fetchJsonResource(url) {
-            const response = await fetch(url, { cache: 'no-cache' });
-            if (!response.ok) {
-                throw new Error(`${response.status} ${response.statusText || 'HTTP error'}`);
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        function getFallbackUrls(url) {
+            const urls = [url];
+            const jsdelivrMatch = url.match(/^https:\/\/cdn\.jsdelivr\.net\/gh\/([^/]+)\/([^@/]+)@([^/]+)\/(.+)$/);
+
+            if (jsdelivrMatch) {
+                const [, owner, repo, branch, rawPath] = jsdelivrMatch;
+                urls.push(`https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${rawPath}`);
             }
-            return response.json();
+
+            return urls;
+        }
+
+        async function fetchWithTimeout(url) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+            try {
+                const response = await fetch(url, {
+                    cache: 'reload',
+                    signal: controller.signal
+                });
+
+                return response;
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        }
+
+        async function fetchJsonResource(url) {
+            let lastError = null;
+            const candidates = getFallbackUrls(url);
+
+            for (const candidateUrl of candidates) {
+                for (const delay of FETCH_RETRY_DELAYS_MS) {
+                    if (delay > 0) await sleep(delay);
+
+                    try {
+                        const response = await fetchWithTimeout(candidateUrl);
+                        if (!response.ok) {
+                            throw new Error(`${response.status} ${response.statusText || 'HTTP error'}`);
+                        }
+
+                        return response.json();
+                    } catch (error) {
+                        lastError = error;
+                        console.warn(`Повтор загрузки JSON: ${candidateUrl}`, error);
+                    }
+                }
+            }
+
+            throw lastError || new Error('Неизвестная ошибка загрузки JSON');
+        }
+
+        function renderRetryButton(container) {
+            const retryButton = document.createElement('button');
+            retryButton.className = 'load-retry-btn';
+            retryButton.type = 'button';
+            retryButton.textContent = 'Попробовать снова';
+            retryButton.onclick = () => loadCourseData();
+            container.appendChild(retryButton);
         }
 
         function addCheatSheet(sheet) {
@@ -87,16 +149,24 @@
         }
 
         function renderPartialLoadWarning(container, failedItems) {
-            if (failedItems.length === 0) return;
+            const existingWarning = container.querySelector('.load-warning');
 
-            const warning = document.createElement('div');
+            if (failedItems.length === 0) {
+                existingWarning?.remove();
+                return;
+            }
+
+            const warning = existingWarning || document.createElement('div');
             warning.className = 'load-warning';
             warning.textContent = `Часть материалов не загрузилась (${failedItems.length}). Доступные темы показаны ниже.`;
-            container.prepend(warning);
+            if (!existingWarning) {
+                container.prepend(warning);
+            }
             console.warn('Не удалось загрузить часть материалов:', failedItems);
         }
 
-        async function loadCourseData() {
+        async function loadCourseData(retryAttempt = 0) {
+            const requestId = ++courseLoadRequestId;
             const topicsContainer = document.getElementById('topics-container');
             COURSE_DATA = { topics: [], lessons: {} };
             cheatSheetsConfig = [];
@@ -108,11 +178,11 @@
 
             renderLoadMessage(topicsContainer, 'Загрузка тем...', '#1CB0F6');
 
-            const [topicResults, cheatSheetResults] = await Promise.all([
-                Promise.allSettled(TOPIC_URLS.map(fetchJsonResource)),
-                Promise.allSettled(CHEAT_SHEET_URLS.map(fetchJsonResource))
-            ]);
-
+            const topicResultsPromise = Promise.allSettled(TOPIC_URLS.map(fetchJsonResource));
+            const cheatSheetResultsPromise = Promise.allSettled(CHEAT_SHEET_URLS.map(fetchJsonResource));
+            const topicResults = await topicResultsPromise;
+            if (requestId !== courseLoadRequestId) return;
+            
             const failedItems = [];
             topicResults.forEach((result, index) => {
                 if (result.status === 'fulfilled') {
@@ -122,23 +192,43 @@
                 }
             });
 
-            cheatSheetResults.forEach((result, index) => {
-                if (result.status === 'fulfilled') {
-                    mergeCheatSheets(result.value);
-                } else {
-                    failedItems.push({ type: 'cheatSheet', url: CHEAT_SHEET_URLS[index], reason: result.reason });
-                }
-            });
-
             if (COURSE_DATA.topics.length === 0) {
-                renderLoadMessage(topicsContainer, 'Ошибка загрузки тем. Проверьте ссылки на материалы и попробуйте обновить страницу.', '#ff4b4b');
                 console.error('Не удалось загрузить ни одной темы:', failedItems);
+
+                if (retryAttempt < 2) {
+                    const retryDelay = retryAttempt === 0 ? 1500 : 3500;
+                    renderLoadMessage(topicsContainer, 'Темы не загрузились. Пробую загрузить ещё раз...', '#ff9600');
+                    setTimeout(() => {
+                        if (requestId === courseLoadRequestId) {
+                            loadCourseData(retryAttempt + 1);
+                        }
+                    }, retryDelay);
+                    return;
+                }
+
+                renderLoadMessage(topicsContainer, 'Ошибка загрузки тем. Проверьте ссылки на материалы и попробуйте ещё раз.', '#ff4b4b');
+                renderRetryButton(topicsContainer);
                 return;
             }
 
             preprocessCourseData();
             renderTopics();
             renderPartialLoadWarning(topicsContainer, failedItems);
+
+            cheatSheetResultsPromise.then(results => {
+                if (requestId !== courseLoadRequestId) return;
+
+                const cheatSheetFailures = [];
+                results.forEach((result, index) => {
+                    if (result.status === 'fulfilled') {
+                        mergeCheatSheets(result.value);
+                    } else {
+                        cheatSheetFailures.push({ type: 'cheatSheet', url: CHEAT_SHEET_URLS[index], reason: result.reason });
+                    }
+                });
+
+                renderPartialLoadWarning(topicsContainer, failedItems.concat(cheatSheetFailures));
+            });
         }
 
         /* ---------------------------------------------------
@@ -486,7 +576,18 @@
             });
         }
 
-        window.addEventListener('load', () => {
+        function runWhenDomReady(callback) {
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', callback, { once: true });
+            } else {
+                callback();
+            }
+        }
+
+        let courseDataLoadStarted = false;
+        runWhenDomReady(() => {
+            if (courseDataLoadStarted) return;
+            courseDataLoadStarted = true;
             loadCourseData();
         });
 
@@ -640,7 +741,7 @@
         let lessonCompleted = false;
         let isProgrammaticBack = false;
 
-        window.addEventListener('load', () => {
+        runWhenDomReady(() => {
             if (!history.state) {
                 history.replaceState({ page: 'topics' }, '');
             } else {

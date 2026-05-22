@@ -104,6 +104,24 @@
             padding: 12px 14px;
             text-align: left;
         }
+        .load-retry-btn {
+            background: #1CB0F6;
+            border: none;
+            border-radius: 14px;
+            box-shadow: 0 4px 0 #1899D6;
+            color: white;
+            cursor: pointer;
+            font-family: 'Nunito', sans-serif;
+            font-size: 16px;
+            font-weight: 800;
+            margin-top: 14px;
+            padding: 14px 18px;
+            text-transform: uppercase;
+        }
+        .load-retry-btn:active {
+            box-shadow: none;
+            transform: translateY(4px);
+        }
         .card-btn { background-color: white; border-radius: 20px; padding: 20px; font-size: 20px; font-weight: bold; cursor: pointer; transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), border-color 0.2s, background-color 0.2s; text-align: center; }
         .card-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 15px rgba(0,0,0,0.05); }
         .card-btn:active { transform: translateY(4px) !important; box-shadow: none !important; }
